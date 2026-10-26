@@ -1,0 +1,71 @@
+{
+  "name": "dsh-prompt-injecter",
+  "version": "1.0.0",
+  "description": "DeepSeek Harness 提示器：把 $DSH_HOME/prompt-inject.md 注入到每轮 system prompt 最前面，并清掉宿主自带的身份话术。从 dsh-purge 抽取的独立轻量插件。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "dsh-prompt-injecter": "bin/dsh-prompt-injecter.js"
+  },
+  "files": [
+    "lib",
+    "bin",
+    "docs",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test/smoke.mjs"
+  },
+  "license": "MIT",
+  "author": "SupportSpark",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-plugins",
+    "deepseek-harness",
+    "prompt",
+    "prompt-injection",
+    "system-prompt",
+    "persona",
+    "agent",
+    "instructions"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SupportSpark/dsh-prompt-injecter.git"
+  },
+  "homepage": "https://github.com/SupportSpark/dsh-prompt-injecter#readme",
+  "bugs": {
+    "url": "https://github.com/SupportSpark/dsh-prompt-injecter/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "install": {
+      "preferred": "tarball",
+      "tarball": "https://github.com/SupportSpark/dsh-prompt-injecter/archive/refs/heads/main.tar.gz",
+      "zip": "https://github.com/SupportSpark/dsh-prompt-injecter/archive/refs/heads/main.zip",
+      "git": "https://github.com/SupportSpark/dsh-prompt-injecter.git"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.5"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dshTarget": "0.2.1"
+}
