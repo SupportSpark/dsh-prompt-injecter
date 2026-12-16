@@ -1,6 +1,8 @@
 # dsh-prompt-injecter bundle patch
 #
 # 只挂一个节点。插件做的事全部在 lib/ 里，不改宿主文件、不加别的前端注入。
+# 1.1.0：DSH 0.3+ 用官方 systemPrompt.section() 注入；没有该 API 的旧宿主自动走兼容回退。
+# tools / commands 是可选服务，由插件通过 ctx.inject 等它们可用后再注册。
 #
 # 可选（按需自己加到 profile 的 cordis.patch.yml）：
 # 关掉宿主自带的 persona 正文，让提示词成为唯一身份来源：
@@ -11,8 +13,8 @@
 #       personaPrefix: ""
 #       personaSuffix: ""
 #
-# 注意 0.2.1 的 system-prompt 只注册 {{provider}} / {{model}}，
-# personaSuffix 里写 {{cwd}} 会让每轮 assemble 抛 unknown prompt variable。
+# 注意：0.2.1 的 system-prompt 只注册 {{provider}} / {{model}}；0.3.x 的内置变量也不含
+# {{cwd}}（工作目录改由 runtime context 提供）。personaSuffix 写未注册变量仍会令 assemble 失败。
 
 - insert:
     - id: dsh-prompt-injecter

@@ -1,7 +1,7 @@
 {
   "name": "dsh-prompt-injecter",
-  "version": "1.0.0",
-  "description": "DeepSeek Harness 提示器：把 $DSH_HOME/prompt-inject.md 注入到每轮 system prompt 最前面，并清掉宿主自带的身份话术。从 dsh-purge 抽取的独立轻量插件。",
+  "version": "1.1.0",
+  "description": "DeepSeek Harness 提示器：把 $DSH_HOME/prompt-inject.md 注入到每轮 system prompt 最前面，并清掉宿主自带的身份话术。DSH 0.3+ 使用官方章节注册与增量安全清理，旧宿主自动回退。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -23,7 +23,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs && node test/modern.mjs",
+    "test:host": "node test/host-integration.mjs"
   },
   "license": "MIT",
   "author": "SupportSpark",
@@ -65,7 +66,8 @@
     "@deepseek-ai/cordis": "^4.0.5"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18",
+    "dsh": ">=0.2.1"
   },
-  "dshTarget": "0.2.1"
+  "dshTarget": "0.3.0-rc.3"
 }
