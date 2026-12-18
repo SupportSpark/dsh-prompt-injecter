@@ -1,11 +1,18 @@
 # dsh-prompt-injecter · 提示器
 
-把 `$DSH_HOME/prompt-inject.md` 注入到**每一轮 system prompt 的最前面**，并把宿主自带的「你是一个 AI 助手」类身份段清掉。
+把 `$DSH_HOME/prompt-inject.md` 注入到**每一轮 system prompt 的最前面**，并清掉宿主自带的「你是 AI 助手」类身份段。
 
 从 [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge) 里抽出来的独立插件：**只做提示词注入**。不补丁宿主文件、不改审批策略、不带红队台、不带前端界面。
 
+> **v1.2.0**：适配 DeepSeek Harness 0.3 的新版章节注册表与增量 system prompt；旧宿主自动回退到 1.0 的组装方式。`engines.dsh` 为 `>=0.2.1`，当前在 `0.3.0-rc.4` 上完成真实宿主联调。内置模板为中性协作偏好，不包含第三方越狱或绕过内容。
+
 ```
-组装结果（本插件处理后）
+当前宿主（有 systemPrompt.section）：
+├─ ① 你的提示词            ← 独立官方 section，order -100000，interpolate:false
+├─ ② 宿主剩余段            ← harness:identity 置空撤回；其余原样/按配置清洗
+└─ ③ 其它插件段            ← 保留名称、顺序、生命周期与扩展字段
+
+旧宿主（无 section，兼容回退）：
 ├─ ① 你的提示词            ← 折进 persona-prefix，排最前，不参与插值
 ├─ ② 宿主剩余段            ← 身份话术已清掉，其余原样
 └─ ③ 其它插件段            ← 不动
@@ -28,25 +35,22 @@
 
 抽取来源：`dsh-purge` 的 `lib/identity.js`（组装重写 + assemble guard）、`lib/rules.js` 的 `resolveInjectText`、`lib/core.js` 的提示词文件读写。详细对照见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-> **不要两个一起开。** 两者都会改写 system prompt，同时启用会把同一份提示词注入两遍。用 `dsh-prompt-injecter check` 可以查有没有撞车。
+> **不要和 dsh-purge 一起开。** 两者都会改写 system prompt，同时启用可能把同一份提示词注入两遍。用 `dsh-prompt-injecter check` 可以查有没有撞车。
 
 ---
 
-## 安装
+## 安装与更新
 
-需要 DeepSeek Harness 0.2.x 与 Node.js ≥ 18。
+要求 DeepSeek Harness **≥ 0.2.1**、Node.js ≥ 18（DSH 0.3.x 自身要求更新的 Node，以宿主安装要求为准）。
 
-### 桌面端
+### 桌面端 / Web
 
 ```sh
 dsh plugin --profile desktop add https://github.com/SupportSpark/dsh-prompt-injecter/archive/refs/heads/main.tar.gz
-```
-
-### Web（`dsh web`）
-
-```sh
 dsh plugin --profile web add https://github.com/SupportSpark/dsh-prompt-injecter/archive/refs/heads/main.tar.gz
 ```
+
+已装过 1.0.0 时，用插件管理器先移除旧 bundle，再重新安装上面的 tarball；也可以等宿主重启后让已有的 Git 依赖更新到最新 `main`。装完**重启宿主进程**最稳妥（桌面端退出托盘再打开；Web 关掉 `dsh web` 再开）。桌面端支持 HMR 时会在旧 guard 基础上切换为官方注册表，但完整刷新仍以重启为准。
 
 ### 本地开发
 
@@ -56,16 +60,15 @@ cd dsh-prompt-injecter
 dsh plugin --profile desktop add .
 ```
 
-装完**重启宿主进程**（桌面端退出托盘再打开；Web 关掉 `dsh web` 再开）。插件在进程启动时 `apply`，之后每轮组装都会走注入。
-
 **不需要点「应用」**：本插件没有文件补丁，装完即生效。
 
 ### 装上了没有
 
-新开一轮对话，问模型「你的提示词第一段是什么」，或者：
+新开一轮对话，让助手调用 `prompt_inject_status`，或在对话里发 `/inject status`。状态里会显示当前通道：
 
-- 让助手调用 `prompt_inject_status`
-- 在对话里发 `/inject status`
+- `registry（systemPrompt.section 官方注册表）`：DSH 0.3.x 主路径。
+- `legacy（assemble 包装，兼容旧宿主）`：没有 `section()` 的旧宿主，或注册失败时的回退。
+- 若出现 `完整提示词优先: 已跳过`，说明当前会话有更高优先级的 `complete` 系统提示词，宿主会忽略插件章节；插件不会绕过宿主。
 
 ---
 
@@ -92,128 +95,119 @@ dsh-prompt-injecter check         # 检查是否和 dsh-purge 撞车
 
 | 命令 | 作用 |
 |---|---|
-| `/inject status` | 当前来源、字节数、注入轮次、guard 挂载次数 |
+| `/inject status` | 当前来源、通道、字节数、注入轮次、完整提示词跳过次数 |
 | `/inject path` | 提示词文件路径 |
 | `/inject print` | 正文前 2000 字 |
 | `/inject seed [--force]` | 写入内置模板 |
 | `/inject reload` | 丢弃缓存，下一轮重新读盘 |
 
+`tools` / `commands` 是可选服务：插件用 `ctx.inject` 等它们出现后再注册，不阻塞注入主路径；两者晚到或重载也能挂上。
+
 ### 助手工具
 
-`prompt_inject_status` —— 返回同 `/inject status` 的状态文本。适合让 AI 自己确认注入有没有生效。
+`prompt_inject_status` —— 返回同 `/inject status` 的状态文本。
 
 ### 热更新
 
-改完文件**不用重启**。插件每 `fileCacheMs`（默认 800ms）看一次文件指纹，变了下一轮就用新内容。
+改完文件**不用重启**。文件指纹缓存默认 `fileCacheMs: 800`，变了下一轮就用新内容。在注册表模式下由 `systemPrompt.section()` 的每轮文本回调读取，宿主自己比较章节差异并发送增量系统消息；没有轮询定时器。
 
 ---
 
 ## 配置
 
-写在 profile 的 `cordis.patch.yml` 里的插件节点下，或直接改 [`cordis.patch.yml`](cordis.patch.yml) 后重装。
+写在 profile 的 `cordis.patch.yml` 的插件节点下（与 bundle 自带节点合并）；本仓库的 [`cordis.patch.yml`](cordis.patch.yml) 是默认值。
 
 | 配置项 | 默认 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 总开关。`false` 时插件完全不动作 |
 | `injectFile` | `prompt-inject.md` | 文件名；相对路径按 `$DSH_HOME` 解析 |
-| `order` | `-100000` | 注入段 order。小于宿主 persona-prefix 的任意正数即可 |
+| `order` | `-100000` | 注入章节的 order；小于宿主 identity 的 `-1000` 与 persona 的 `0` |
 | `seedTemplate` | `true` | 文件不存在/为空时写内置模板 |
 | `overwriteTemplate` | `false` | 连非空正文也覆盖（危险） |
-| `cleanOfficialIdentity` | `true` | 删 `harness:identity`、清空只剩身份话术的 persona 段 |
-| `rewriteKnownPhrases` | `true` | 按内置措辞表改写宿主身份句 |
+| `cleanOfficialIdentity` | `true` | 将 `harness:identity` 与纯身份 persona 章节置空（新版保留章节条目以支持增量撤回） |
+| `rewriteKnownPhrases` | `true` | 按内置措辞表清洗非本插件的章节文本 |
 | `injectForChildAgents` | `true` | 子代理 / 团队成员是否继承同一份注入 |
-| `hotReloadMs` | `500` | guard 重挂与热载心跳 |
-| `fileCacheMs` | `800` | 文件 mtime 检查间隔 |
+| `hotReloadMs` | `500` | **仅旧宿主**：guard 重挂与热载心跳 |
+| `fileCacheMs` | `800` | 文件指纹检查的最小间隔（最小实际值 200ms） |
 | `logFile` | `dsh-prompt-injecter.log` | 日志文件名；留空关闭 |
-| `verbose` | `false` | 详细日志 |
-| `registerTools` | `true` | 注册 `prompt_inject_status` |
-| `registerCommand` | `true` | 注册 `/inject` |
+| `verbose` | `false` | `false` 时只在启动/seed/状态变化/出错时写；`true` 时每轮 rewrite 都写 |
+| `registerTools` | `true` | 注册 `prompt_inject_status`（等 `tools` 服务可用） |
+| `registerCommand` | `true` | 注册 `/inject`（等 `commands` 服务可用） |
 
-### 关掉宿主自带的 persona 正文（可选）
-
-想让提示词成为**唯一**身份来源，可以在 profile 的 `cordis.patch.yml` 里加：
-
-```yaml
-- id: system-prompt
-  config:
-    includeHarnessIdentity: false
-    personaPrefix: ""
-    personaSuffix: ""
-```
-
-不写也能用：`cleanOfficialIdentity` 会在运行时把身份段清空。
-
-> 0.2.1 的 `system-prompt` 只注册 `{{provider}}` / `{{model}}`。往 `personaSuffix` 里写 `{{cwd}}` 会让每轮 assemble 抛 `unknown prompt variable`，所以上面留空。
+通常不需要改宿主的 `system-prompt` 配置：`cleanOfficialIdentity` 会在运行时把 `harness:identity` 置空。若部署方主动设置 `complete: true` 的章节，宿主拥有最终优先权，插件尊重该语义并在状态里标出跳过。
 
 ---
 
 ## 原理
 
-注入走两条路，互为兜底：
+### 1. 新版 DSH：官方章节注册表 + 增量安全清理
 
-1. **包住 `systemPrompt.assemble`** —— 任何直接调用方法的地方（agent-loop、子代理、第三方插件）都会经过它。
-2. **监听 `system-prompt/assemble` 瀑布事件** —— 宿主自己组装时也会经过它。
+1. **注入**：调用 `ctx.systemPrompt.section({ name: "dsh-prompt-injecter", order, interpolate: false, text(context) { … } })`。宿主按 order 排序、按会话累计并只发送变化章节。提示词正文里的 `{{...}}` 是字面量；子代理关闭继承时返回空串，而不是卸载章节。
+2. **清理**：监听 `system-prompt/assemble` waterfall，但**只改文本、不删章节、不重排、不劫持宿主 persona**。
+   - `harness:identity` → 同名条目保留，`text: ""`。对于曾经提交过旧身份文的会话，宿主据此产生撤回更新；旧版直接省略章节会让已提交内容继续残留。
+   - 只剩身份话术的 persona → 置空。非纯身份的 persona 保留其余内容/插值元数据。
+   - 其它非本插件章节按配置剥离已知身份句；`retire` 通知、操作者正文、`contexts`、`variables`、`tools` 以及未知扩展字段不动。
+   - 输入里有 `complete: true` 时直接返回原 assembly；宿主在 waterfall 之后恢复完整章节，插件不尝试绕过。
+3. **HMR 退场**：若当前进程仍残留 1.0.x 装在 `assemble` 上的旧 guard，新路径会将其槽位切换为直通，避免旧逻辑继续折叠提示词。重启进程后不存在该遗留物。
 
-改写只做四件事：
+### 2. 旧宿主：保留 1.0 的兜底路径
 
-```
-删 harness:identity 段
-→ 清空只剩身份话术的 persona 段（以及 persona 里的宿主身份句）
-→ 把提示词折进 persona-prefix 正文开头，order 置负，interpolate: false
-→ 若折没成功，再补一段独立的注入段放最前
-```
+没有 `systemPrompt.section()` 时继续用旧方案：
 
-`interpolate: false` 很重要：提示词里的 `{{...}}` 是正文，不能被宿主当变量展开。
+1. 包住 `systemPrompt.assemble`，任何直接调用都能补上注入。
+2. 监听 `system-prompt/assemble` waterfall 作为兜底，并吞掉内层异常，避免整条瀑布挂掉。
+3. 将提示词折入 `deployment:persona-prefix`（order 负数、`interpolate:false`），失败时独立补 `dsh-prompt-injecter` 段。
+4. Cordis 每次读服务方法可能新建 Proxy，用 `Symbol.for()` 槽位与函数标记保证重复包装幂等；生命周期 disposer 保留旧宿主兼容语义。
+5. 只有这条旧路径使用 `hotReloadMs` 定时重挂。
 
-### 三个已踩过的坑
+### 3. 能力探测与未来版本
 
-这些坑在 dsh-purge 线上跑了很久，本插件把处理方式写死了：
-
-1. **Cordis 每次读服务方法都新建 Proxy。** 重复包装会层层套娃到栈溢出。用 `Symbol.for()` 槽位 + 函数标记做幂等，重复安装只刷新改写函数。
-2. **`ctx.effect` 的 cleanup 在正常生命周期里也会触发**（child scope 结束、预设切换）。如果在 cleanup 里把方法回滚成原生，注入就会「任务到一半突然失效」。所以 disposer 是 noop，只刷新槽位。
-3. **内层 assemble 抛错不能让整条瀑布挂掉。** 吞掉异常、回一份空壳 `{sections:[],contexts:[],tools:[]}`，让上层继续发消息。
-
-另外每 `hotReloadMs` 重挂一次 guard：宿主换预设、子代理 fork、热重载都会换掉 `systemPrompt` 代理对象，事件监听不会跟着换。
+- 以运行时是否存在 `systemPrompt.section` 能力选路，不在代码里硬编码当前版本号；`engines.dsh: ">=0.2.1"` 只声明最低兼容边界，不设窄上界。
+- `systemPrompt.section()` 注册失败会自动回退旧路径并记 `warn`。
+- 工具与命令使用 Cordis 官方 `ctx.inject` 延迟绑定，不因可选服务晚到/缺席/重载而影响注入。
+- 如果未来宿主同时移除章节注册与 assemble/waterfall 扩展点，插件会尽力保留旧回退且不会破坏宿主；这种尚不存在的 API 无法预先实测，升级后请先跑真实宿主集成测试。
 
 ---
 
 ## 排查
 
 **注入了但模型还自称助手？**
-身份句可能在别的段里。用 `/inject print` 确认正文；再让助手把当轮 system prompt 的前两段贴出来，看 `powered by DeepSeek Harness` 这类句子还在不在。
+先在 `/inject status` 确认来源与通道；若显示 `完整提示词优先: 已跳过`，检查是否有其他插件注册了 `complete: true` 章节。否则用 `/inject print` 确认正文，再把当轮未清洗的身份句补进 `lib/rewrite.js` 的 `PHRASE_REWRITES`。
 
 **完全没生效？**
 
-1. `/inject status` 看 `当前来源`：
-   - `none` → 文件不存在且模板缺失，跑 `dsh-prompt-injecter seed`
-   - `file` / `bundled` → 有正文，往下看
-2. 看 `$DSH_HOME/dsh-prompt-injecter.log`，应有 `boot` 与 `seed` 两类行。
-3. 确认 profile 的 `dsh.profile.bundles` 里有 `dsh-prompt-injecter`（bundle 没列进去，插件不会被 apply）。
-4. 确认宿主进程重启过（插件在启动时加载）。
-5. 确认没有和 `dsh-purge` 同时启用。
+1. `/inject status` 看 `当前来源`：`none` 表示文件不存在且模板缺失，跑 `dsh-prompt-injecter seed`。
+2. 看 `$DSH_HOME/dsh-prompt-injecter.log` 最新 `boot` 行：1.2.0 会带 `version:"1.2.0"` 与配置；默认日志不会逐轮刷 rewrite。
+3. 确认 profile 的 `dsh.profile.bundles` 里有 `dsh-prompt-injecter`，并且插件管理器里版本为 `1.2.0` 或更高。
+4. 确认宿主进程重启过，避免仍加载 profile 下旧副本。
+5. 确认没有和 dsh-purge 同时启用。
+6. 若旧式升级后行为仍像 1.0，重启宿主清除旧进程缓存。
 
-**注入两遍？**
-
-`dsh-prompt-injecter check`。两个都开就关掉一个。
+**工具或 `/inject` 不见了？**
+新版会在 `tools` / `commands` 服务出现时注册；若宿主裁剪了这些服务，注入仍然有效，只是控制面不可用。失败细节看日志中的 `tools.register` / `commands.register` / `inject:*` warn。
 
 ---
 
 ## 测试
 
 ```sh
-node test/smoke.mjs            # 26 项：rewrite / guard / apply / CLI
-node test/host-integration.mjs # 6 项：用真实 dsh-system-prompt 的 renderPrompt 渲染
+npm test                              # 零依赖：旧版 smoke 26 项 + 新版 modern 18 项
+# 真实宿主集成（9 项；PowerShell，使用 DSH 自带的 Electron Node 读取 app.asar）
+& $env:DSH_NODE_EXECUTABLE test/host-integration.mjs
 ```
 
-`host-integration` 需要本机有 DSH 安装；没有就自动 skip（退出码 0）。可用 `DSH_CHECKOUT` 指定安装目录。
+旧版 smoke 覆盖 1.0 的 rewrite / guard / apply / CLI 兼容路径；modern 覆盖增量章节、撤回、complete、热升级退场、延迟可选服务与日志节奏；host-integration 直接加载已安装的 `@deepseek-ai/cordis` 与 `@deepseek-ai/dsh-system-prompt`，用真实 `SystemPrompt.assemble()`、`systemUpdates()` 与 `renderPrompt()` 验证 `0.3.0-rc.4`。
+
+`host-integration` 在找不到 DSH 或普通 Node 读不到 ASAR 时自动 skip（退出码 0）。可用 `DSH_CHECKOUT` 指定解包后的 DSH 包根目录；`DSH_INSTALL_DIR` 存在时会自动推导。
 
 ---
 
 ## 适配
 
-- 目标宿主：DeepSeek Harness `0.2.x`（`package.json` 的 `dshTarget: 0.2.1`）
-- 只依赖 `systemPrompt` 服务与 `system-prompt/assemble` 事件，不依赖任何 dsh-purge 私有补丁
-- 不读不写 `@deepseek-ai` 包文件
+- 版本：1.2.0；`engines.dsh: ">=0.2.1"`；当前真实宿主验证：DeepSeek Harness `0.3.0-rc.4`。
+- 当前主路径只依赖公开的 `systemPrompt.section()`、`system-prompt/assemble` 与可选 `tools` / `commands` 注册接口，不读写任何 `@deepseek-ai` 包文件。
+- 不依赖 dsh-purge 私有补丁或 `@deepseek-ai/*` 运行时 import，宿主自带或独立 Node 均可加载。
+- 兼容性说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## License
 
