@@ -1,21 +1,14 @@
 # dsh-prompt-injecter
 
-Injects `$DSH_HOME/prompt-inject.md` at the **top of every system prompt**, and removes the host's built-in "you are an AI assistant" identity content.
+Injects `$DSH_HOME/prompt-inject.md` at the **top of every system prompt**, and strips the host's built-in "you are an AI assistant" identity sections.
 
 Extracted from [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge) as a standalone plugin that does **only prompt injection**: no host file patching, no approval bypass, no red-team console, no UI.
 
-> **v1.1.0** adapts the plugin to DeepSeek Harness 0.3's section registry and incremental system-prompt admission. Older hosts without `systemPrompt.section()` fall back to the 1.0 assembly path. `engines.dsh` is `>=0.2.1`; the real-host integration suite is verified against `0.3.0-rc.3`.
-
 ```
-Current host (systemPrompt.section available)
-├─ 1. your prompt        ← own official section, order -100000, interpolate:false
-├─ 2. host sections      ← harness:identity blanked for incremental withdrawal; others kept/cleaned
-└─ 3. other plugins      ← names, order, lifecycle, and extension fields preserved
-
-Legacy host (no section API)
-├─ 1. your prompt        ← folded into persona-prefix, first, never interpolated
-├─ 2. host sections      ← identity phrasing removed, everything else untouched
-└─ 3. other plugins      ← untouched
+Assembled prompt (after this plugin)
+├─ ① your prompt        ← folded into persona-prefix, first, never interpolated
+├─ ② host sections      ← identity phrasing removed, everything else untouched
+└─ ③ other plugins      ← untouched
 ```
 
 ---
@@ -33,21 +26,21 @@ Legacy host (no section API)
 | Settings UI | ❌ | ✅ |
 | Requires "Apply" + restart | ❌ | ✅ |
 
-> **Do not enable both.** Both rewrite the system prompt; running them together may inject the same text twice. Use `dsh-prompt-injecter check` to detect the collision.
+> **Do not enable both.** Both rewrite the system prompt; running them together injects the same text twice. Use `dsh-prompt-injecter check` to detect the collision.
 
 ---
 
-## Install and update
+## Install
 
-Requires DeepSeek Harness **>= 0.2.1** and Node.js >= 18 for the plugin itself (DSH 0.3.x has its own newer Node requirement).
+DeepSeek Harness 0.2.x, Node.js ≥ 18.
 
 ```sh
-# desktop / web
+# desktop
 dsh plugin --profile desktop add https://github.com/SupportSpark/dsh-prompt-injecter/archive/refs/heads/main.tar.gz
+
+# dsh web
 dsh plugin --profile web add https://github.com/SupportSpark/dsh-prompt-injecter/archive/refs/heads/main.tar.gz
 ```
-
-If 1.0.0 is already installed, remove the old bundle with the plugin manager and install the latest tarball above (or refresh the existing Git dependency to the latest `main`). **Restart the host process** afterwards. With desktop HMR the new path also retires a legacy in-process guard, but a clean restart remains the most reliable refresh.
 
 Local development:
 
@@ -57,13 +50,9 @@ cd dsh-prompt-injecter
 dsh plugin --profile desktop add .
 ```
 
-There is **no Apply button**: the plugin has no host file patches and takes effect on load.
+Restart the host process afterwards. There is **no Apply button**: the plugin has no file patches and takes effect on load.
 
-Verify with the `prompt_inject_status` tool, or `/inject status` in a conversation. Status reports the channel:
-
-- `registry（systemPrompt.section 官方注册表）` — the normal DSH 0.3.x registry path.
-- `legacy（assemble 包装，兼容旧宿主）` — no `section()` API, or native registration failed and fell back.
-- If `完整提示词优先: 已跳过` appears, the current prompt has a higher-priority `complete: true` system section. The host owns that prompt; the plugin does not bypass it.
+Verify with the `prompt_inject_status` tool, or `/inject status` in a conversation.
 
 ---
 
@@ -71,109 +60,92 @@ Verify with the `prompt_inject_status` tool, or `/inject status` in a conversati
 
 `$DSH_HOME/prompt-inject.md` (on Windows usually `C:\Users\<you>\.dsh\prompt-inject.md`).
 
-On startup, if the file is missing or empty, [lib/default-inject.md](lib/default-inject.md) is written as a starting point. Existing content is never overwritten unless you pass `--force` or set `overwriteTemplate: true`.
+On startup, if the file is missing or empty, [lib/default-inject.md](lib/default-inject.md) is written as a starting point. Existing content is never overwritten (unless you pass `--force`).
 
 ```sh
 dsh-prompt-injecter status        # home, path, bytes, fingerprint
-dsh-prompt-injecter path          # print absolute path
 dsh-prompt-injecter print         # full text
 dsh-prompt-injecter seed          # write template (keeps existing content)
 dsh-prompt-injecter seed --force  # overwrite
 dsh-prompt-injecter set ./my-prompt.md
-cat my-prompt.md | dsh-prompt-injecter set -
 dsh-prompt-injecter check         # collision check against dsh-purge
 ```
 
 In-conversation: `/inject status | path | print | seed [--force] | reload`.
 
-`tools` and `commands` are optional services. The plugin waits for them through `ctx.inject`, registers the status tool and slash command when they become available, and never blocks prompt injection on them. If the host omits those services, injection still works.
-
-Edits are hot-reloaded (file fingerprint cache controlled by `fileCacheMs`, default 800 ms; the effective minimum is 200 ms). No restart is needed. On the registry path a per-assembly text callback supplies the current text and the host itself computes incremental system-message updates; there is no polling timer.
+Edits are hot-reloaded (file fingerprint is checked every `fileCacheMs`, default 800 ms). No restart needed.
 
 ---
 
 ## Configuration
 
-Set under the plugin node in your profile's `cordis.patch.yml`; the bundled [`cordis.patch.yml`](cordis.patch.yml) carries the defaults.
+Set under the plugin node in your profile's `cordis.patch.yml`, or edit the bundled [`cordis.patch.yml`](cordis.patch.yml) and reinstall.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Master switch |
 | `injectFile` | `prompt-inject.md` | Filename; relative to `$DSH_HOME` |
-| `order` | `-100000` | Prompt section order, below host identity (`-1000`) and persona (`0`) |
+| `order` | `-100000` | Inject section order |
 | `seedTemplate` | `true` | Write the bundled template when the file is missing/empty |
 | `overwriteTemplate` | `false` | Overwrite non-empty content |
-| `cleanOfficialIdentity` | `true` | Blank `harness:identity` and identity-only persona sections; the registry path keeps the section entry so withdrawal is incremental-safe |
-| `rewriteKnownPhrases` | `true` | Strip known host identity sentences from sections not owned by this plugin |
+| `cleanOfficialIdentity` | `true` | Drop `harness:identity`, blank identity-only persona sections |
+| `rewriteKnownPhrases` | `true` | Rewrite known host identity sentences |
 | `injectForChildAgents` | `true` | Subagents / teammates inherit the same injection |
-| `hotReloadMs` | `500` | **Legacy hosts only**: guard re-wrap and hot-reload heartbeat |
-| `fileCacheMs` | `800` | Minimum interval between file fingerprint checks (effective minimum 200 ms) |
+| `hotReloadMs` | `500` | Guard re-wrap + hot-reload heartbeat |
+| `fileCacheMs` | `800` | File mtime check interval |
 | `logFile` | `dsh-prompt-injecter.log` | Log filename; empty disables |
-| `verbose` | `false` | When false, only boot/seed/state changes/warnings are logged; true logs every rewrite |
-| `registerTools` | `true` | Register `prompt_inject_status` when `tools` is available |
-| `registerCommand` | `true` | Register `/inject` when `commands` is available |
+| `verbose` | `false` | Verbose logging |
+| `registerTools` | `true` | Register `prompt_inject_status` |
+| `registerCommand` | `true` | Register `/inject` |
 
-Usually the host's `system-prompt` config needs no changes: `cleanOfficialIdentity` blanks the runtime section. If another provider registers a `complete: true` section, the host restores that complete prompt after the waterfall; this plugin respects it and reports the skip in status.
+Optional, in the profile patch, to make your prompt the only identity source:
+
+```yaml
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    personaPrefix: ""
+    personaSuffix: ""
+```
+
+`cleanOfficialIdentity` already blanks identity sections at runtime, so this is not required. Keep `personaSuffix` empty on 0.2.1: it only registers `{{provider}}` / `{{model}}`, so a `{{cwd}}` there makes every assemble throw `unknown prompt variable`.
 
 ---
 
 ## How it works
 
-### Current DSH: official registry + incremental-safe cleanup
+Two injection paths, each a fallback for the other:
 
-1. **Injection** uses `ctx.systemPrompt.section({ name: "dsh-prompt-injecter", order, interpolate: false, text(context) { … } })`. The host sorts sections, tracks changes per session, and sends only deltas. Braces in the prompt remain literal. When child inheritance is disabled the callback returns an empty string instead of unregistering the section.
-2. **Cleanup** listens to the `system-prompt/assemble` waterfall but only changes text: it never drops sections, reorders them, or hijacks the host persona.
-   - `harness:identity` stays under the same name with `text: ""`. A session that committed the old identity then receives a withdrawal update. Omitting the section entirely would leave committed instructions in place.
-   - Identity-only persona sections are blanked. A persona with non-identity content keeps that content and its interpolation metadata.
-   - Other non-owned sections have known identity sentences stripped when configured. Retirement notices, the operator prompt, `contexts`, `variables`, `tools`, and unknown extension fields are preserved.
-   - If the input contains `complete: true`, the original assembly is returned unchanged. The host restores the complete section after the waterfall; the plugin does not try to override it.
-3. **HMR handoff**: if the same process still carries the 1.0.x legacy assemble guard, the registry path switches that guard's slot to a pass-through so the old folding logic cannot run beside the new native section. A clean restart has no legacy guard to retire.
+1. **Wrap `systemPrompt.assemble`** — every direct caller (agent loop, subagents, other plugins) goes through it.
+2. **Listen to the `system-prompt/assemble` waterfall** — the host's own assembly goes through it.
 
-### Legacy hosts
+The rewrite does four things: drop `harness:identity`, blank identity-only persona sections, fold the prompt into the head of `persona-prefix` with a negative order and `interpolate: false`, and — if folding failed — prepend a standalone inject section.
 
-Without `systemPrompt.section()` the plugin keeps the original fallback:
+Three pitfalls, all learned in production on dsh-purge:
 
-1. Wrap `systemPrompt.assemble` so every direct caller is covered.
-2. Listen to the `system-prompt/assemble` waterfall as a second path, containing inner errors so the chain is not killed.
-3. Fold the prompt into `deployment:persona-prefix` with a negative order and `interpolate:false`; if folding is unavailable, prepend a dedicated `dsh-prompt-injecter` section.
-4. Use a `Symbol.for()` guard slot and function marker so Cordis proxies are never nested into stack overflow.
-5. Only this path uses the `hotReloadMs` heartbeat.
+1. **Cordis creates a new Proxy on every service-method read.** Naive re-wrapping nests proxies until the stack overflows. A `Symbol.for()` slot plus a function marker keeps installation idempotent.
+2. **`ctx.effect` cleanup also fires in normal lifecycles** (child scope end, preset switch). Rolling back to the native method there makes injection "stop working mid-task". The disposer is therefore a no-op that only refreshes the slot.
+3. **An inner `assemble` throw must not kill the waterfall.** Swallow it and return `{sections:[],contexts:[],tools:[]}`.
 
-### Capability detection and future versions
-
-- The plugin chooses its path from the runtime capability `systemPrompt.section`, not from a hard-coded current version. `engines.dsh: ">=0.2.1"` states the minimum boundary without a narrow upper bound.
-- Failed native registration falls back to the legacy path and logs a warning.
-- Tools and commands bind through Cordis `ctx.inject`, surviving optional-service absence, late arrival, and reload independently of injection.
-- If a future host removes both the section registry and the assemble/waterfall extension points, the fallback can only do its best and will not be able to inject through APIs that no longer exist. Run the real-host integration suite against each new host version before relying on it.
+The guard is re-wrapped every `hotReloadMs` because preset switches, subagent forks and hot reloads replace the `systemPrompt` proxy object.
 
 ---
 
 ## Troubleshooting
 
-- **The model still introduces itself as the host assistant** — check `/inject status` for source/channel and any `complete` skip. Inspect `/inject print`; then add a missing identity sentence to `PHRASE_REWRITES` in [`lib/rewrite.js`](lib/rewrite.js).
-- **Nothing happens** — `/inject status`: `source: none` means no prompt file and no template; run `dsh-prompt-injecter seed`. Check the newest `boot` line in `$DSH_HOME/dsh-prompt-injecter.log`: 1.1.0 includes `version:"1.1.0"`. Confirm `dsh-prompt-injecter` is listed in the profile bundles and the installed package is 1.1.0 or newer. Restart the host so the old extracted copy is not still loaded. With default logging, rewrite lines are throttled to state changes.
-- **Tool or `/inject` is missing** — the host may omit or restrict the optional `tools` / `commands` services. Injection still works. Look for `tools.register`, `commands.register`, or `inject:*` warnings in the log.
-- **Injected twice** — `dsh-prompt-injecter check`; disable one of the two prompt rewriters.
+- **Nothing happens** — `/inject status`: `source: none` means no prompt file and no template; run `dsh-prompt-injecter seed`. Check `$DSH_HOME/dsh-prompt-injecter.log` for `boot` / `seed` lines. Confirm `dsh-prompt-injecter` is listed in the profile's `dsh.profile.bundles` and that the host was restarted.
+- **Injected twice** — `dsh-prompt-injecter check`; disable one of the two.
+- **Model still introduces itself as the host assistant** — some identity sentence lives in another section. Dump the first two sections of the current system prompt and check for `powered by DeepSeek Harness`.
 
 ## Tests
 
 ```sh
-npm test                              # zero-dependency: legacy smoke (26) + modern unit (18)
-# real host integration (9 checks); run with DSH's Electron Node so it can read app.asar
-& $env:DSH_NODE_EXECUTABLE test/host-integration.mjs
+node test/smoke.mjs            # 26 checks: rewrite / guard / apply / CLI
+node test/host-integration.mjs # 6 checks: renders through the real dsh-system-prompt
 ```
 
-The legacy smoke suite covers the 1.0 rewrite/guard/apply/CLI compatibility path. The modern suite covers incremental sections and withdrawal, `complete`, hot-upgrade guard handoff, late optional services, and logging cadence. The host suite imports the installed `@deepseek-ai/cordis` and `@deepseek-ai/dsh-system-prompt` and uses the real `SystemPrompt.assemble()`, `systemUpdates()`, and `renderPrompt()` on `0.3.0-rc.3`.
-
-`host-integration` skips with exit 0 when no host is found or plain Node cannot read an ASAR. Point `DSH_CHECKOUT` at an unpacked DSH package root to enable it; when `DSH_INSTALL_DIR` is present the packaged root is derived automatically.
-
-## Compatibility
-
-- Version 1.1.0; `engines.dsh: ">=0.2.1"`; real-host verification on DeepSeek Harness `0.3.0-rc.3`.
-- The current primary path uses only public `systemPrompt.section()`, `system-prompt/assemble`, and optional `tools` / `commands` registration APIs. It never reads or writes packaged `@deepseek-ai` files.
-- No dependency on dsh-purge private patches or `@deepseek-ai/*` runtime imports. It loads under the host or plain Node.
-- See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the adaptation notes.
+`host-integration` skips (exit 0) when no local DSH install is found; point `DSH_CHECKOUT` at one to enable it.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Injection approach and compatibility handling derived from [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge) (MIT), with attribution.
+MIT. Injection approach and compatibility handling derived from [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge) (MIT), with attribution.
